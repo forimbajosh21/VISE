@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Package capabilities in `vise-bundle.json` (`scripts/package-runner-bundle.ps1`, #626):** the Windows bundle lists `byte_ranges`, `addon_by_key` and `needs` in `features`, so a tool can check what vise-vfs reads from a package instead of comparing versions.
 
+### Fixed
+
+- **Byte ranges on runners with a virtual game drive (`plugins/vise-vfs/`):** when the title opens a file on a drive only it can see (`G:\data.rpf`), the stock bytes are read from the game folder, so its ranges are served, and ranges are now served to zlib-compressed DirectStorage reads too.
+
 ## [1.2.1] - 2026-12-29
 
 [Full release notes](docs/releases/v1.2.1.md)

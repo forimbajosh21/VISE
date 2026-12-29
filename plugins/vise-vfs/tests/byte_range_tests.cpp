@@ -244,6 +244,45 @@ void test_open_path_match() {
     check(snap.match_open_path(L"D:\\Game\\x64\\..\\x64\\a.rpf") == &snap.files[0], "dot-dot inside the path");
 }
 
+void test_stock_read_path() {
+    br::TitleFile file;
+    file.path = L"D:\\Game\\data.rpf";
+    file.open_suffix = L"\\data.rpf";
+    const auto missing = [](const std::wstring&) { return true; };
+    const auto present = [](const std::wstring&) { return false; };
+    check(br::stock_read_path(L"G:\\data.rpf", file, present) == L"G:\\data.rpf", "the file the title opened");
+    check(br::stock_read_path(L"G:\\data.rpf", file, missing) == file.path.wstring(),
+          "a drive only the title sees: the title file checked at load");
+    check(br::stock_read_path(L"\\\\?\\g:/x/../DATA.rpf", file, missing) == file.path.wstring(),
+          "the same file, spelled another way");
+    for (const wchar_t* const other : {L"G:\\update\\data.rpf", L"G:\\mods\\x\\data.rpf", L"\\\\host\\share\\data.rpf",
+                                       L"\\data.rpf", L"G:data.rpf", L"G:\\xdata.rpf"}) {
+        check(br::stock_read_path(other, file, missing) == other, "another file that ends the same");
+    }
+    br::TitleFile nested;
+    nested.path = L"D:\\Game\\x64\\a.rpf";
+    nested.open_suffix = L"\\x64\\a.rpf";
+    check(br::stock_read_path(L"G:\\x64\\a.rpf", nested, missing) == nested.path.wstring(), "file in a folder");
+    check(br::stock_read_path(L"G:\\update\\x64\\a.rpf", nested, missing) == L"G:\\update\\x64\\a.rpf",
+          "another folder's file of the same name");
+    check(br::stock_path_holds(L"G:\\x64\\a.rpf", nested.path.wstring(), nested), "Rescan, same file");
+    br::TitleFile root;
+    root.path = L"D:\\Game\\a.rpf";
+    root.open_suffix = L"\\a.rpf";
+    check(!br::stock_path_holds(L"G:\\x64\\a.rpf", nested.path.wstring(), root),
+          "Rescan leaves only ranges of another file");
+    check(br::stock_path_holds(L"E:\\x64\\a.rpf", L"E:\\x64\\a.rpf", root), "read from the path the title opened");
+    file.path.clear();
+    check(br::stock_read_path(L"G:\\data.rpf", file, missing) == L"G:\\data.rpf", "no title path known");
+}
+
+void test_ds_request_servable() {
+    check(br::ds_request_servable(false, 4096u, 4096u), "plain read");
+    check(br::ds_request_servable(true, 5583u, 65536u), "zlib read");
+    check(br::ds_request_servable(true, 65536u, 65536u), "zlib read of equal sizes");
+    check(!br::ds_request_servable(false, 5583u, 65536u), "packed in an unknown way");
+}
+
 void test_fold_open_path() {
     check(br::fold_open_path(L"C:\\A\\..\\..\\b") == L"c:\\b", "dot-dot stops at the root");
     check(br::fold_open_path(L"..\\a\\.\\b") == L"..\\a\\b", "relative dot-dot kept");
@@ -429,6 +468,9 @@ void test_load() {
     const br::TitleFile* other = snap->find_key("other.rpf");
     check(other != nullptr && other->ranges.covered_bytes() == 8u, "other.rpf has the second package's range");
     check(snap->match_open_path((game / "x64" / "audio" / "bank.rpf").wstring()) == bank, "opened by full path");
+    check(br::stock_read_path(L"G:\\x64\\audio\\bank.rpf", *bank, [](const std::wstring&) { return true; }) ==
+              bank->path.wstring(),
+          "a loaded file on a drive only the title sees");
     check(snap->match_open_path((root / "mods" / "g" / "x64" / "audio" / "bank.rpf").wstring()) == nullptr,
           "excluded folder from load()");
 
@@ -455,6 +497,8 @@ int main() {
     test_overlaps();
     test_splice_windows();
     test_open_path_match();
+    test_stock_read_path();
+    test_ds_request_servable();
     test_fold_open_path();
     test_utf8_paths();
     test_build_matches_add();

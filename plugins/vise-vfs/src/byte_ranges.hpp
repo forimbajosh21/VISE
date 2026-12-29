@@ -732,6 +732,40 @@ struct TitleFile {
     RangeSet ranges;
 };
 
+// Whether a DirectStorage request of a ranged file can be answered from memory. The
+// ranges lie over the bytes on disk, so a zlib request gets its changed source bytes
+// still compressed and is inflated as before. Another request whose sizes differ is
+// packed in a way that is not known here, and is left alone.
+[[nodiscard]] constexpr bool ds_request_servable(bool zlib, std::uint32_t source_size,
+                                                 std::uint32_t destination_size) noexcept {
+    return zlib || source_size == destination_size;
+}
+
+// Whether `opened` is `file` seen from the root of a drive: `G:\x64\a.rpf` for
+// `x64/a.rpf`, not `G:\update\x64\a.rpf`, which match_open_path() accepts too.
+[[nodiscard]] inline bool at_drive_root(std::wstring_view opened, const TitleFile& file) {
+    const std::wstring folded = fold_open_path(opened);
+    return !file.open_suffix.empty() && folded.size() == file.open_suffix.size() + 2u && folded[1] == L':' &&
+           folded.compare(2u, std::wstring::npos, file.open_suffix) == 0;
+}
+
+// The path the stock bytes of `file` are read from when the title opened it as
+// `opened`: that path, unless nothing is there and it is `file` at the root of a
+// drive. Some runners show the title its folder as a drive of their own (`G:\`) that
+// Windows does not know; the title file the ranges were checked against at load is
+// read then.
+template <typename Missing>
+[[nodiscard]] std::wstring stock_read_path(const std::wstring& opened, const TitleFile& file, Missing&& missing) {
+    return !file.path.empty() && at_drive_root(opened, file) && missing(opened) ? file.path.wstring() : opened;
+}
+
+// Whether stock bytes chosen earlier, from `stock`, still go with `file`, the file
+// `opened` matches now: a Rescan can change that match while the file stays open.
+[[nodiscard]] inline bool stock_path_holds(const std::wstring& opened, const std::wstring& stock,
+                                           const TitleFile& file) {
+    return stock == opened || at_drive_root(opened, file);
+}
+
 struct Origin {
     std::string package;
     std::size_t index = 0u;
