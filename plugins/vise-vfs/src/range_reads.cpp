@@ -966,9 +966,18 @@ const std::uint8_t* served_window(const std::wstring& path, const StockStamp& st
         return nullptr;
     }
     ServedKey key{path, stamp, at, size, tf.ranges.window_digest(at, size)};
+    const auto refuse = [&]() -> const std::uint8_t* {
+        log_once("stock-read", tf.key,
+                 "[vise-vfs] byte ranges: could not read stock bytes of " + narrow(path.c_str()) +
+                     ", or the file there changed since it was first checked; "
+                     "DirectStorage reads of it are stock");
+        return nullptr;
+    };
     std::lock_guard lock(g_served_mx);
     if (const auto it = g_served.find(key); it != g_served.end()) {
-        return it->second->data();
+        // The same check as read_stock_window(). The buffer stays: the queue may still read it.
+        StockStamp now{};
+        return stock_stamp(path, now) && now == stamp ? it->second->data() : refuse();
     }
     if (g_ds_bytes.load(std::memory_order_relaxed) + size > kMaxServedBytes) {
         log_once("budget", tf.key,
@@ -978,11 +987,7 @@ const std::uint8_t* served_window(const std::wstring& path, const StockStamp& st
     }
     auto buffer = std::make_unique<std::vector<std::uint8_t>>(size);
     if (!read_stock_window(path, stamp, at, *buffer)) {
-        log_once("stock-read", tf.key,
-                 "[vise-vfs] byte ranges: could not read stock bytes of " + narrow(path.c_str()) +
-                     ", or the file there changed since it was first checked; "
-                     "DirectStorage reads of it are stock");
-        return nullptr;
+        return refuse();
     }
     tf.ranges.splice(at, *buffer);
     const std::uint8_t* const data = buffer->data();
